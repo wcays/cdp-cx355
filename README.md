@@ -53,8 +53,8 @@ Web Browser → HTTP/JSON → Arduino Uno R4 WiFi → S-Link Protocol → CDP-CX
 #### Hardware Required
 - Arduino Uno R4 WiFi board
 - Sony CDP-CX355 (or compatible CX-series) disc changer
-- S-Link cable (or suitable connector to interface with the S-Link port)
-- 220Ω resistor and diode for S-Link line protection
+- S-Link cable: a cable with a 3.5 mm mono plug for the player's Control A1 jack
+- 220Ω resistor and a 1N4148 (or 1N914) small-signal diode for S-Link line protection (see Hardware Setup)
 
 #### Software Required
 - [PlatformIO](https://platformio.org/)
@@ -90,6 +90,29 @@ Web Browser → HTTP/JSON → Arduino Uno R4 WiFi → S-Link Protocol → CDP-CX
    - Connect Arduino pin 8 to your CDP-CX355's S-Link port
    - Use a 220Ω resistor and diode for line protection
    - Ensure proper ground connection between devices
+
+   The S-Link port is the 3.5 mm mono jack labeled CONTROL A1 II on the back of the player. Tip is the signal, sleeve is ground. The line idles at 5 V.
+
+   ```
+   Arduino Uno R4 WiFi                               3.5 mm mono plug
+                                                     (CONTROL A1 II jack)
+
+     5V  ─────────────┐
+                      │ cathode (stripe end)
+                   1N4148
+                      │ anode
+     D8  ─────────────┴──────[ 220Ω ]──────────────  Tip    (signal)
+
+     GND ──────────────────────────────────────────  Sleeve (ground)
+   ```
+
+   - **Signal**: pin D8 → 220Ω resistor → plug tip. The resistor is in series with the signal.
+   - **Diode**: from the D8 wire, on the Arduino side of the resistor, to the 5V pin, stripe end toward 5V. It only conducts if a spike lifts the line above 5 V. Reversed, it holds D8 at 5 V and nothing works.
+   - **Ground**: GND → plug sleeve.
+
+   > **The diode position is not confirmed.** The original build notes say only "220Ω resistor and diode"; they do not say where the diode goes. The clamp-to-5V position above is a standard input-protection arrangement chosen by reasoning, and it has not been tested on hardware. Do not put a diode in series with the signal: the single wire carries data both ways, and a series diode blocks one direction. The series resistor and the ground wire are the documented parts.
+   >
+   > To bring it up safely: wire only the resistor and ground first, confirm that the web page shows the player's status, then add the diode and confirm again. Check tip and sleeve of your cable with a meter before connecting.
 
 2. **Power Up**
    - Power on the Arduino (via USB or external power)
@@ -296,7 +319,7 @@ The serial monitor (115200 baud) logs every queued command, raw S-Link responses
 - **Discover returns blank for a CD TEXT disc**: the player only reads CD TEXT when it loads the disc, so a disc that has not been played since it went into the slot has no title yet. Play it once, then Discover again
 - **Save does nothing on a CD TEXT disc**: the player refuses the memo write with `98 0E` and keeps the disc's own title. The UI cannot tell this from a successful save, but the read-back leaves the stored title unchanged
 - **Safari on iPhone says the page cannot be found**: it tries HTTPS first. Type `http://sony-remote.local` in full and bookmark that
-- **Line protection**: a 220Ω series resistor and diode protect the single-wire bus
+- **Line protection**: a 220Ω series resistor and a clamp diode protect the single-wire bus (see Hardware Setup; the diode position is unconfirmed). If the link stops working after adding the diode, check its direction
 - **Device unreachable after a router reboot**: it re-joins on its own within about 10 seconds of the network returning; the serial log shows `WiFi link lost. Reconnecting...` followed by the new IP
 - **Device rebooted by itself**: the serial banner reappearing without a power cycle means the watchdog fired; the preceding log lines show which phase hung
 
