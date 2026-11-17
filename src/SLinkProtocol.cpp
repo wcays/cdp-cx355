@@ -93,6 +93,7 @@ bool SLinkProtocol::nextTrack()
     if (_commandCount >= MAX_COMMANDS)
         return false;
     addCommand(CMD_NEXT_TRACK, 0, 0, nullptr, nullptr);
+    _clock.clear(); // Position is unknown until the next "98 50"
     return true;
 }
 
@@ -101,14 +102,18 @@ bool SLinkProtocol::prevTrack()
     if (_commandCount >= MAX_COMMANDS)
         return false;
     addCommand(CMD_PREV_TRACK, 0, 0, nullptr, nullptr);
+    _clock.clear(); // Position is unknown until the next "98 50"
     return true;
 }
 
-bool SLinkProtocol::selectDisc(int disc)
+bool SLinkProtocol::selectDisc(int disc, int track)
 {
     if (_commandCount >= MAX_COMMANDS)
         return false;
-    addCommand(CMD_SELECT_DISC, disc, 1, nullptr, nullptr); // Default to track 1
+    if (track < 1 || track > 99) // The track byte is two BCD digits
+        track = 1;
+    addCommand(CMD_SELECT_DISC, disc, track, nullptr, nullptr);
+    _clock.clear(); // Position is unknown until the next "98 50"
     return true;
 }
 
@@ -490,14 +495,22 @@ void SLinkProtocol::handleBusFrame(const uint8_t *frame, int len)
         return;
 
     PlaybackStatus before = _status;
+    const uint32_t now = millis();
     switch (frame[1])
     {
-    case 0x00: _status.state = PlayState::Playing; break;
-    case 0x01: _status.state = PlayState::Stopped; break;
-    case 0x02: _status.state = PlayState::Paused; break;
-    case 0x0C: _status.state = PlayState::Playing; break; // Only sent while playing
-    case 0x2E: _status.state = PlayState::Stopped; break; // Just powered on, idle
-    case 0x2F: _status.state = PlayState::Off; break;
+    case 0x00: _status.state = PlayState::Playing; _clock.resumed(now); break;
+    case 0x01: _status.state = PlayState::Stopped; _clock.clear(); break;
+    case 0x02: _status.state = PlayState::Paused; _clock.paused(now); break;
+    case 0x0C: // 29 seconds left; only sent while playing
+    {
+        _status.state = PlayState::Playing;
+        uint32_t lengthSec = _status.lengthMin * 60UL + _status.lengthSec;
+        if (lengthSec > 29)
+            _clock.syncTo((lengthSec - 29) * 1000UL, now);
+        break;
+    }
+    case 0x2E: _status.state = PlayState::Stopped; _clock.clear(); break; // Just powered on, idle
+    case 0x2F: _status.state = PlayState::Off; _clock.clear(); break;
     // 0x0E ("power is off") is a reply to a rejected command, not a broadcast:
     // a powered-on player also answers 0E to a memo write on a CD TEXT disc.
     // It is deliberately not treated as a power-state change.
@@ -511,6 +524,7 @@ void SLinkProtocol::handleBusFrame(const uint8_t *frame, int len)
             _status.lengthMin = fromBCD(frame[4]);
             _status.lengthSec = fromBCD(frame[5]);
         }
+        _clock.trackStarted(now);
         break;
     case 0x52:
     case 0x58:
@@ -526,6 +540,7 @@ void SLinkProtocol::handleBusFrame(const uint8_t *frame, int len)
         {
             _status.track = 0;
             _status.lengthMin = _status.lengthSec = 0;
+            _clock.clear();
         }
         _status.disc = disc;
         break;
@@ -533,7 +548,7 @@ void SLinkProtocol::handleBusFrame(const uint8_t *frame, int len)
     default:
         return; // Not a status frame we track
     }
-    _status.updatedMs = millis();
+    _status.updatedMs = now;
 
     if (before.state != _status.state || before.disc != _status.disc || before.track != _status.track)
     {
@@ -630,6 +645,11 @@ uint8_t SLinkProtocol::toBCD(int val)
 uint8_t SLinkProtocol::encodeDiscByte(int disc)
 {
     return disc >= 100 ? (uint8_t)(disc + 54) : toBCD(disc);
+}
+
+int32_t SLinkProtocol::getElapsedSeconds() const
+{
+    return _clock.seconds(millis(), _status.lengthMin * 60UL + _status.lengthSec);
 }
 
 void SLinkProtocol::addCommand(SLinkCommandType command, int disc, int track, SLinkCallback callback, void *userData)

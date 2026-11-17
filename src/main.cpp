@@ -114,11 +114,17 @@ void handlePowerOffCommand(const String &)
 void handlePlayDiscCommand(const String &args)
 {
   int discNum = getFormParam(args, "disc").toInt();
+  // Optional; absent or out of range plays from track 1
+  int track = getFormParam(args, "track").toInt();
+  if (track < 1 || track > 99)
+    track = 1;
   if (discNum > 0 && discNum <= storage.getMaxDiscs())
   {
     Serial.print("Playing disc #");
-    Serial.println(discNum);
-    slink.selectDisc(discNum);
+    Serial.print(discNum);
+    Serial.print(" track ");
+    Serial.println(track);
+    slink.selectDisc(discNum, track);
   }
 }
 
@@ -254,7 +260,7 @@ void loop()
     }
     else if (isStatusPoll)
     {
-      sendStatusJson(client, slink.getPlaybackStatus(), storage);
+      sendStatusJson(client, slink.getPlaybackStatus(), slink.getElapsedSeconds(), storage);
     }
     else
     {

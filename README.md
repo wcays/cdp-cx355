@@ -110,7 +110,9 @@ The interface has three functional areas, protected by a global busy lock so com
 - **Power On / Power Off**: Explicit power commands; no state is tracked, so they cannot get out of sync with the player
 
 ### Now Playing Banner
-A fixed banner at the bottom of the page appears while the player is playing or paused and shows the disc number, its stored title, the track number and track length. It is hidden when the player is stopped or off.
+A fixed banner at the bottom of the page appears while the player is playing or paused and shows the disc number, its stored title, the track number, and the elapsed time and length of the track. It is hidden when the player is stopped or off.
+
+The elapsed time is an estimate kept by the Arduino, not a value read from the player: a clock starts when the player announces a track start, holds while paused, and is cleared on stop, power off, a disc change, or a skip sent from this device. Only the track length is shown while the time is unknown, which is the case after the Arduino reboots (until the next track starts) and after a skip (until the player announces the new track). A fast-forward or rewind on the player's front panel or remote makes it wrong until the next track. See `src/PlaybackClock.hpp`.
 
 The banner is driven entirely by status frames the player broadcasts on the S-Link bus; the Arduino listens passively and the page polls `GET /status` every 2 seconds. Pressing buttons in the UI never updates it directly, so it stays correct when the player is operated from its front panel or remote. After the Arduino reboots the state is unknown until the player next reports something, which happens at the latest when the next track starts.
 
@@ -160,12 +162,13 @@ Paginated disc information.
 Last playback state reported by the player.
 
 ```json
-{"state":"playing","disc":6,"track":2,"len":"3:27","title":"Jurassic Park"}
+{"state":"playing","disc":6,"track":2,"len":"3:27","pos":65,"title":"Jurassic Park"}
 ```
 
 - `state`: `unknown` (nothing heard since boot), `off`, `stopped`, `paused`, `playing`
 - `disc`, `track`: 0 until the player has reported them
 - `len`: track length `m:ss` from the last track-start frame
+- `pos`: estimated elapsed seconds of the track, or `-1` if unknown (see Now Playing Banner)
 - `title`: the EEPROM memo for `disc`, or `""`
 
 ### `POST /`
@@ -175,7 +178,8 @@ Command execution. Content-Type: `application/x-www-form-urlencoded`. Responds `
 - `command=play` / `stop` / `pause` / `next` / `prev` / `powerOn` / `powerOff`
 
 **Disc operations**:
-- `command=playDisc&disc=5` — select and play a disc
+- `command=playDisc&disc=5` — select and play a disc from track 1
+- `command=playDisc&disc=5&track=3` — select and play a disc from a track (1-99; anything else plays track 1). Not available in the web page; untested on hardware
 - `command=saveDiscTitle&disc=5&title=MyAlbum` — write the title to the CDP-CX355 and sync it back to EEPROM (`setDiscTitle` is accepted as an alias)
 - `command=discoverTitle&disc=8` — read a disc's title from the CDP-CX355 into EEPROM
 
@@ -268,11 +272,11 @@ Captured on a CDP-CX355; they match BigDave's 1998 notes for the CDP-CX250. Firs
 | `98 0F` | Reply: unknown command |
 | `98 14` | Reply: invalid disc number |
 | `98 50 DD TT MM SS` | Track started: disc, track, track length. Sent ~2.5 s after play and on every track change |
-| `98 0C` | 29 seconds left in the track |
+| `98 0C` | 29 seconds left in the track (used to correct the elapsed-time estimate) |
 | `98 52 DD` / `98 58 DD` | Displaying / loaded disc DD (carousel moves take several seconds) |
 | `98 61 FE 6B`, `98 08` | Model id and "ready" after power on |
 | `98 2E` / `98 2F` | Power on / off |
-| `98 51 TT II MM SS` | Elapsed time, once per second, only after command `0x25` (off with `0x26`); not used |
+| `98 51 TT II MM SS` | Elapsed time, once per second, only after command `0x25` (off with `0x26`); not used, because a frame every second would land in title-query capture windows and next to send-once transport commands. Elapsed time is estimated from `98 50` instead |
 
 Disc byte encoding: 1-99 are BCD; 100-200 are `value - 54` (`0x9A`..`0xFE`). Track and times are BCD.
 
@@ -301,6 +305,7 @@ The serial monitor (115200 baud) logs every queued command, raw S-Link responses
 - `src/main.cpp` — setup, command handlers, HTTP request routing
 - `src/WebUI.hpp` — embedded web interface (HTML/JS) and the `/discs` and `/status` JSON endpoints
 - `src/SLinkProtocol.cpp/.hpp` — S-Link protocol implementation and command queue
+- `src/PlaybackClock.hpp` — elapsed-time estimate from the player's status frames (no Arduino dependencies)
 - `src/WifiManager.cpp/.hpp` — network connection and mDNS
 - `src/HttpParser.cpp/.hpp` — HTTP request parsing
 - `src/DiscStorage.hpp` — EEPROM-based disc metadata storage

@@ -90,8 +90,9 @@ inline void sendDiscsJsonStream(WiFiClient &client, const String &url, DiscStora
 
 // GET /status: what the player last reported about itself. Polled by the
 // page every few seconds to drive the now-playing banner. "title" is the
-// EEPROM memo for the current disc, or "" if none.
-inline void sendStatusJson(WiFiClient &client, const PlaybackStatus &status, DiscStorage &storage)
+// EEPROM memo for the current disc, or "" if none. "pos" is the estimated
+// elapsed time of the track in seconds, or -1 if unknown (PlaybackClock.hpp).
+inline void sendStatusJson(WiFiClient &client, const PlaybackStatus &status, int32_t elapsedSec, DiscStorage &storage)
 {
   static const char *names[] = {"unknown", "off", "stopped", "paused", "playing"};
 
@@ -109,9 +110,11 @@ inline void sendStatusJson(WiFiClient &client, const PlaybackStatus &status, Dis
                  "Cache-Control: no-store\r\n"
                  "Connection: close\r\n"
                  "\r\n"));
-  char body[128];
-  int n = snprintf(body, sizeof(body), "{\"state\":\"%s\",\"disc\":%u,\"track\":%u,\"len\":\"%u:%02u\",\"title\":\"%s\"}",
-                   names[(int)status.state], status.disc, status.track, status.lengthMin, status.lengthSec, title);
+  char body[160];
+  int n = snprintf(body, sizeof(body), "{\"state\":\"%s\",\"disc\":%u,\"track\":%u,\"len\":\"%u:%02u\",\"pos\":%ld,\"title\":\"%s\"}",
+                   names[(int)status.state], status.disc, status.track, status.lengthMin, status.lengthSec, (long)elapsedSec, title);
+  if (n >= (int)sizeof(body)) // snprintf returns the untruncated length
+    n = sizeof(body) - 1;
   client.write((const uint8_t *)body, n);
   client.stop();
 }
@@ -378,19 +381,38 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
 
       // Now-playing banner. State comes only from what the player reported
       // over S-Link (see /status); the page never infers it from button presses.
+      // s.pos is the device's estimate of the elapsed seconds (-1 = unknown).
+      // Between polls the page counts on from it while the player is playing.
+      "let last = null;"
+      "let lastAt = 0;"
+      "function mmss(t) { return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }"
+      "function showNow() {"
+      "  const s = last;"
+      "  const el = document.getElementById('now');"
+      "  if (!s || (s.state !== 'playing' && s.state !== 'paused')) { el.hidden = true; return; }"
+      "  const parts = [s.state === 'playing' ? '\\u25B6' : '\\u25AE\\u25AE'];"
+      "  if (s.disc) parts.push('DISC ' + pad(s.disc));"
+      "  if (s.track) {"
+      "    let time = s.len;"
+      "    if (s.pos >= 0) {"
+      "      const len = s.len.split(':');"
+      "      const total = len[0] * 60 + +len[1];"
+      "      let pos = s.pos + (s.state === 'playing' ? Math.floor((Date.now() - lastAt) / 1000) : 0);"
+      "      if (total && pos > total) pos = total;"
+      "      time = mmss(pos) + ' / ' + s.len;"
+      "    }"
+      "    parts.push('TRK ' + String(s.track).padStart(2, '0') + '  ' + time);"
+      "  }"
+      "  if (s.title) parts.push(s.title);"
+      "  el.textContent = parts.join('  ');"
+      "  el.hidden = false;"
+      "}"
+
       "function pollStatus() {"
       "  fetch('/status').then(r => r.json()).then(s => {"
-      "    const el = document.getElementById('now');"
-      "    if (s.state === 'playing' || s.state === 'paused') {"
-      "      const parts = [s.state === 'playing' ? '\\u25B6' : '\\u25AE\\u25AE'];"
-      "      if (s.disc) parts.push('DISC ' + pad(s.disc));"
-      "      if (s.track) parts.push('TRK ' + String(s.track).padStart(2, '0') + '  ' + s.len);"
-      "      if (s.title) parts.push(s.title);"
-      "      el.textContent = parts.join('  ');"
-      "      el.hidden = false;"
-      "    } else {"
-      "      el.hidden = true;"
-      "    }"
+      "    last = s;"
+      "    lastAt = Date.now();"
+      "    showNow();"
       // Light up the disc label of the disc the player says is loaded
       "    const active = s.state === 'playing' || s.state === 'paused' ? s.disc : 0;"
       "    document.querySelectorAll('.num').forEach(n => n.classList.toggle('playing', +n.dataset.disc === active));"
@@ -401,6 +423,7 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
       "  populateRangeDropdown();"
       "  watchSentinel();"
       "  pollStatus();"
+      "  setInterval(showNow, 1000);"
       "});"
       "</script>"
       "</body></html>"));

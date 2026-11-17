@@ -2,6 +2,7 @@
 #define SLINK_PROTOCOL_HPP
 
 #include <Arduino.h>
+#include "PlaybackClock.hpp"
 
 // Forward declaration
 class SLinkProtocol;
@@ -57,7 +58,7 @@ public:
     bool pause();
     bool nextTrack();
     bool prevTrack();
-    bool selectDisc(int disc);
+    bool selectDisc(int disc, int track = 1);
     bool powerOn();
     bool powerOff();
     void setDiscTitle(int disc, const String& title);
@@ -65,6 +66,9 @@ public:
     // Getters for application to retrieve data
     const char* getTitle() const;
     const PlaybackStatus& getPlaybackStatus() const { return _status; }
+    // Estimated elapsed seconds of the current track, or -1 if unknown.
+    // See PlaybackClock.hpp for how it is derived and its limits.
+    int32_t getElapsedSeconds() const;
 
 private:
     uint8_t _pin;
@@ -123,6 +127,7 @@ private:
     int _rxBits = 0;
     bool _rxInFrame = false;
     PlaybackStatus _status;
+    PlaybackClock _clock;
 };
 
 #endif // SLINK_PROTOCOL_HPP
