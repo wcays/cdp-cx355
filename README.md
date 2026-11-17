@@ -54,7 +54,7 @@ Web Browser → HTTP/JSON → Arduino Uno R4 WiFi → S-Link Protocol → CDP-CX
 - Arduino Uno R4 WiFi board
 - Sony CDP-CX355 (or compatible CX-series) disc changer
 - S-Link cable: a cable with a 3.5 mm mono plug for the player's Control A1 jack
-- 220Ω resistor and a 1N4148 (or 1N914) small-signal diode for S-Link line protection (see Hardware Setup)
+- 220Ω resistor and a 1N4148 (or 1N914) small-signal diode for S-Link line protection; a 1N4007 rectifier diode also works (see Hardware Setup)
 
 #### Software Required
 - [PlatformIO](https://platformio.org/)
@@ -107,7 +107,7 @@ Web Browser → HTTP/JSON → Arduino Uno R4 WiFi → S-Link Protocol → CDP-CX
    ```
 
    - **Signal**: pin D8 → 220Ω resistor → plug tip. The resistor is in series with the signal.
-   - **Diode**: from the D8 wire, on the Arduino side of the resistor, to the 5V pin, stripe end toward 5V. It only conducts if a spike lifts the line above 5 V. Reversed, it holds D8 at 5 V and nothing works.
+   - **Diode**: from the D8 wire, on the Arduino side of the resistor, to the 5V pin, stripe end toward 5V. It only conducts if a spike lifts the line above 5 V. Reversed, it holds D8 at 5 V and nothing works. A 1N4007 can be used in place of the 1N4148, wired the same way: the bus is far too slow (~355 bps) for its extra capacitance to matter. It is a slower diode, so it reacts a little later to a very fast spike such as a static discharge. Like the diode position itself, this is from the diode's data, not from a hardware test.
    - **Ground**: GND → plug sleeve.
 
    > **The diode position is not confirmed.** The original build notes say only "220Ω resistor and diode"; they do not say where the diode goes. The clamp-to-5V position above is a standard input-protection arrangement chosen by reasoning, and it has not been tested on hardware. Do not put a diode in series with the signal: the single wire carries data both ways, and a series diode blocks one direction. The series resistor and the ground wire are the documented parts.
