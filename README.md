@@ -107,10 +107,16 @@ Web Browser → HTTP/JSON → Arduino Uno R4 WiFi → S-Link Protocol → CDP-CX
    ```
 
    - **Signal**: pin D8 → 220Ω resistor → plug tip. The resistor is in series with the signal.
-   - **Diode**: from the D8 wire, on the Arduino side of the resistor, to the 5V pin, stripe end toward 5V. It only conducts if a spike lifts the line above 5 V. Reversed, it holds D8 at 5 V and nothing works. A 1N4007 can be used in place of the 1N4148, wired the same way: the bus is far too slow (~355 bps) for its extra capacitance to matter. It is a slower diode, so it reacts a little later to a very fast spike such as a static discharge. Like the diode position itself, this is from the diode's data, not from a hardware test.
+   - **Diode**: from the D8 wire, on the Arduino side of the resistor, to the 5V pin, stripe end toward 5V. It only conducts if a spike lifts the line above 5 V. Reversed, it holds D8 at 5 V and nothing works. A 1N4007 can be used in place of the 1N4148, wired the same way: the bus is far too slow (~355 bps) for its extra capacitance to matter. It is a slower diode, so it reacts a little later to a very fast spike such as a static discharge. The 1N4007 note is from the diode's data; only the 1N4148 has been tested on hardware.
    - **Ground**: GND → plug sleeve.
 
-   > **The diode position is not confirmed.** The original build notes say only "220Ω resistor and diode"; they do not say where the diode goes. The clamp-to-5V position above is a standard input-protection arrangement chosen by reasoning, and it has not been tested on hardware. Do not put a diode in series with the signal: the single wire carries data both ways, and a series diode blocks one direction. The series resistor and the ground wire are the documented parts.
+   The same circuit on a breadboard, with no solder:
+
+   ![Breadboard wiring: 5V to row 3, D8 to row 7, GND to row 15, the diode from row 7 to row 3 with its stripe end in row 3, the resistor from row 7 to row 12, the plug tip to row 12 and the plug sleeve to row 15](docs/breadboard-wiring.svg)
+
+   The five holes in one row of a breadboard half are joined inside, so parts in the same row are connected. The row numbers are examples; any rows work if the same parts share a row. Keep everything on one half of the board, because the two halves are not joined. D8 needs two parts on it (the resistor and the diode), which is why a breadboard or a soldered joint is needed. If every command times out, check first that the tip wire is in the same row as the resistor leg.
+
+   > **The diode position comes from this fork, not from the original build.** The original build notes say only "220Ω resistor and diode"; they do not say where the diode goes. The clamp-to-5V position above is a standard input-protection arrangement chosen by reasoning. It has been tested on hardware on a breadboard with a 1N4148: the link works in both directions with the diode in place. That shows the diode does not disturb the bus; its protection against a spike has not been tested. Do not put a diode in series with the signal: the single wire carries data both ways, and a series diode blocks one direction. The series resistor and the ground wire are the documented parts.
    >
    > To bring it up safely: wire only the resistor and ground first, confirm that the web page shows the player's status, then add the diode and confirm again. Check tip and sleeve of your cable with a meter before connecting.
 
@@ -314,12 +320,12 @@ Disc byte encoding: 1-99 are BCD; 100-200 are `value - 54` (`0x9A`..`0xFE`). Tra
 The serial monitor (115200 baud) logs every queued command, raw S-Link responses, parsed titles, and HTTP commands as they arrive — this is the main debugging tool.
 
 ### Troubleshooting
-- **No response to commands**: confirm the CDP-CX355 is powered on, check the pin 8 connection and shared ground
+- **No response to commands**: confirm the CDP-CX355 is powered on, check the pin 8 connection and shared ground. On a breadboard, a wire one row off looks exactly like this: the serial log shows `Timeout` for every title query and `/status` stays `unknown`
 - **Discover blanks the title**: the player answered `98 10`, "no memo". Either the slot is empty or the disc has no memo and no CD TEXT; the player cannot tell these apart, so type the title manually
 - **Discover returns blank for a CD TEXT disc**: the player only reads CD TEXT when it loads the disc, so a disc that has not been played since it went into the slot has no title yet. Play it once, then Discover again
 - **Save does nothing on a CD TEXT disc**: the player refuses the memo write with `98 0E` and keeps the disc's own title. The UI cannot tell this from a successful save, but the read-back leaves the stored title unchanged
 - **Safari on iPhone says the page cannot be found**: it tries HTTPS first. Type `http://sony-remote.local` in full and bookmark that
-- **Line protection**: a 220Ω series resistor and a clamp diode protect the single-wire bus (see Hardware Setup; the diode position is unconfirmed). If the link stops working after adding the diode, check its direction
+- **Line protection**: a 220Ω series resistor and a clamp diode protect the single-wire bus (see Hardware Setup). If the link stops working after adding the diode, check its direction
 - **Device unreachable after a router reboot**: it re-joins on its own within about 10 seconds of the network returning; the serial log shows `WiFi link lost. Reconnecting...` followed by the new IP
 - **Device rebooted by itself**: the serial banner reappearing without a power cycle means the watchdog fired; the preceding log lines show which phase hung
 

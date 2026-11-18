@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="454" viewBox="0 0 680 454" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>Breadboard wiring for the S-Link remote</title>
+<desc>An Arduino on the left connects with three jumper wires to one half of a breadboard. 5V goes to row 3, D8 goes to row 7, and GND goes to row 15. A diode goes from row 7 to row 3 with its stripe end in row 3. A 220 ohm resistor goes from row 7 to row 12. The plug tip connects to row 12 and the plug sleeve connects to row 15.</desc>
+<defs>
+<pattern id="holes" patternUnits="userSpaceOnUse" x="270" y="60" width="20" height="20">
+<circle cx="10" cy="10" r="2.5" fill="none" stroke="#888780" stroke-width="1"/>
+</pattern>
+</defs>
+<rect x="0" y="0" width="680" height="454" rx="8" fill="#FFFFFF"/>
+
+<rect x="250" y="46" width="140" height="368" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="1"/>
+<rect x="270" y="60" width="100" height="340" fill="url(#holes)"/>
+<g fill="none" stroke="#5F5E5A" stroke-width="0.75">
+<rect x="272" y="102" width="96" height="16" rx="8"/>
+<rect x="272" y="182" width="96" height="16" rx="8"/>
+<rect x="272" y="282" width="96" height="16" rx="8"/>
+<rect x="272" y="342" width="96" height="16" rx="8"/>
+</g>
+<g font-size="12" fill="#5F5E5A" text-anchor="middle">
+<text dominant-baseline="central" x="262" y="98">3</text>
+<text dominant-baseline="central" x="262" y="178">7</text>
+<text dominant-baseline="central" x="262" y="278">12</text>
+<text dominant-baseline="central" x="262" y="338">15</text>
+</g>
+
+<rect x="40" y="70" width="120" height="320" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<g fill="#085041">
+<text dominant-baseline="central" x="100" y="262" font-size="14" font-weight="600" text-anchor="middle">Arduino</text>
+<text dominant-baseline="central" x="100" y="282" font-size="12" text-anchor="middle" fill="#0F6E56">Uno R4 WiFi</text>
+<text dominant-baseline="central" x="150" y="110" font-size="14" font-weight="600" text-anchor="end">5V</text>
+<text dominant-baseline="central" x="150" y="190" font-size="14" font-weight="600" text-anchor="end">D8</text>
+<text dominant-baseline="central" x="150" y="350" font-size="14" font-weight="600" text-anchor="end">GND</text>
+</g>
+
+<rect x="524" y="270" width="116" height="100" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<g fill="#3C3489" font-size="14" font-weight="600" text-anchor="middle">
+<text dominant-baseline="central" x="582" y="290">Plug tip</text>
+<text dominant-baseline="central" x="582" y="350">Plug sleeve</text>
+</g>
+
+<g stroke-width="3" stroke-linecap="round">
+<line x1="160" y1="110" x2="280" y2="110" stroke="#E24B4A"/>
+<line x1="160" y1="190" x2="280" y2="190" stroke="#378ADD"/>
+<line x1="160" y1="350" x2="280" y2="350" stroke="#5F5E5A"/>
+<line x1="360" y1="290" x2="524" y2="290" stroke="#378ADD"/>
+<line x1="360" y1="350" x2="524" y2="350" stroke="#5F5E5A"/>
+</g>
+<circle cx="280" cy="110" r="4" fill="#E24B4A"/>
+<circle cx="280" cy="190" r="4" fill="#378ADD"/>
+<circle cx="280" cy="350" r="4" fill="#5F5E5A"/>
+<circle cx="360" cy="290" r="4" fill="#378ADD"/>
+<circle cx="360" cy="350" r="4" fill="#5F5E5A"/>
+
+<g stroke="#888780" stroke-width="2">
+<line x1="340" y1="110" x2="340" y2="135"/>
+<line x1="340" y1="165" x2="340" y2="190"/>
+<line x1="320" y1="190" x2="320" y2="220"/>
+<line x1="320" y1="260" x2="320" y2="290"/>
+</g>
+<rect x="333" y="135" width="14" height="30" rx="2" fill="#444441" stroke="#2C2C2A" stroke-width="0.5"/>
+<rect x="333" y="138" width="14" height="7" fill="#FFFFFF"/>
+<rect x="313" y="220" width="14" height="40" rx="4" fill="#FAC775" stroke="#BA7517" stroke-width="0.5"/>
+<rect x="313" y="228" width="14" height="3" fill="#E24B4A"/>
+<rect x="313" y="236" width="14" height="3" fill="#E24B4A"/>
+<rect x="313" y="244" width="14" height="3" fill="#633806"/>
+<g fill="#888780">
+<circle cx="340" cy="110" r="3"/>
+<circle cx="340" cy="190" r="3"/>
+<circle cx="320" cy="190" r="3"/>
+<circle cx="320" cy="290" r="3"/>
+</g>
+
+<g stroke="#888780" stroke-width="0.75" stroke-dasharray="3 3">
+<line x1="349" y1="140" x2="404" y2="140"/>
+<line x1="329" y1="240" x2="404" y2="240"/>
+</g>
+<g font-size="12" fill="#444441">
+<text x="410" y="140" dominant-baseline="central">Diode, stripe end in row 3</text>
+<text x="410" y="240" dominant-baseline="central">Resistor, 220 Ω</text>
+<text x="320" y="434" text-anchor="middle">The 5 holes in one row are joined inside</text>
+</g>
+</svg>
