@@ -324,6 +324,7 @@ The serial monitor (115200 baud) logs every queued command, raw S-Link responses
 - **Discover blanks the title**: the player answered `98 10`, "no memo". Either the slot is empty or the disc has no memo and no CD TEXT; the player cannot tell these apart, so type the title manually
 - **Discover returns blank for a CD TEXT disc**: the player only reads CD TEXT when it loads the disc, so a disc that has not been played since it went into the slot has no title yet. Play it once, then Discover again
 - **Save does nothing on a CD TEXT disc**: the player refuses the memo write with `98 0E` and keeps the disc's own title. The UI cannot tell this from a successful save, but the read-back leaves the stored title unchanged
+- **A Bonjour resolve never finishes** (`dns-sd -L` waits forever, Android `NsdManager` never calls back): the TXT record has length 0. RFC 6763 requires at least one byte. Register the service with `nullptr` as the TXT text, not with the 3-argument `addServiceRecord`, which passes `""`. Fixed in `WifiManager.cpp`
 - **Safari on iPhone says the page cannot be found**: it tries HTTPS first. Type `http://sony-remote.local` in full and bookmark that
 - **Line protection**: a 220Ω series resistor and a clamp diode protect the single-wire bus (see Hardware Setup). If the link stops working after adding the diode, check its direction
 - **Device unreachable after a router reboot**: it re-joins on its own within about 10 seconds of the network returning; the serial log shows `WiFi link lost. Reconnecting...` followed by the new IP
@@ -354,6 +355,7 @@ Behavioral testing requires the actual hardware — the S-Link protocol can't be
 
 - **Microcontroller**: Renesas RA4M1 (ARM Cortex-M4 @ 48MHz): 256KB flash, 32KB SRAM, 8KB data-flash EEPROM
 - **WiFi**: ESP32-S3 module (802.11 b/g/n), HTTP on port 80, mDNS as `sony-remote.local`
+- **Bonjour (DNS-SD)**: announces the service `sony-remote._http._tcp.local` on port 80 with an empty TXT record (one `0x00` byte), so apps and phones can find the device by browsing for `_http._tcp`. Tested on hardware on 2026-11-20: `dns-sd -L sony-remote _http._tcp local.` on a Mac returns `sony-remote.local.:80`, and a browse question for `_http._tcp.local` gets SRV, TXT, PTR and A at once. The responder does not answer a direct SRV or TXT question for the service name; resolvers get those records from the browse answer and the announcement every 90 s
 - **S-Link**: single-wire bidirectional, 5V logic, ~355 bps
 - **Disc capacity**: 300 (CDP-CX355 hardware limit); titles 13 characters
 

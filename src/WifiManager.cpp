@@ -113,7 +113,15 @@ void WiFiManager::startMDNS(const IPAddress &ip)
 
         if (!serviceRecordAdded)
         {
-            mdns.addServiceRecord("sony-remote._http", 80, MDNSServiceTCP);
+            // Pass nullptr as the TXT text. The 3-argument overload passes ""
+            // on this board, and the library then sends a TXT record with
+            // length 0. RFC 6763 6.1 requires at least one byte, so Bonjour
+            // resolves (dns-sd -L, Android NsdManager) never finish. With
+            // nullptr the library sends the valid empty TXT (one 0x00 byte).
+            // Do not pass a text string: the library allocates strlen(text)
+            // bytes and then strcpy()s text plus its terminator, one byte
+            // past the end of the buffer.
+            mdns.addServiceRecord("sony-remote._http", 80, MDNSServiceTCP, nullptr);
             serviceRecordAdded = true;
         }
     }
