@@ -68,6 +68,7 @@ The S-Link protocol operates at ~355 bps with specific timing requirements. Key 
 - Title queries retry up to 5 times; only a frame whose header is `98 40 <requested disc>` is parsed, so unsolicited status frames (`92 22`, `98 10`) in the capture window are ignored a `98 10` reply (no memo; also what an empty slot returns) yields an empty title that blanks the stored one, and no reply at all yields the `Timeout` sentinel, which skips the EEPROM write
 - Passive bus listener: an edge interrupt on the S-Link pin records LOW pulse widths into a 256-entry ring buffer; `process()` decodes them into frames and `handleBusFrame` updates `PlaybackStatus` from `98 00/01/02` (play/stop/pause), `98 50` (track start: disc, track, length) and `98 52/58/70` (current disc). `sendCommand` detaches the interrupt while driving the pin because `pinMode()` on the RA4M1 clears the IRQ enable. Status is Unknown after boot until the player speaks; `0x0F` only reports the current disc, not play state
 - Elapsed time (`pos` in `/status`) is estimated by `PlaybackClock`, never read from the player: it starts at `98 50`, holds on `98 02`, resumes on `98 00`, is corrected by `98 0C` (29 s left), and is cleared on stop/off/disc change and when this device queues next/prev/playDisc. Do not switch to the player's own once-a-second report (`0x25` verbose mode) without hardware testing: those frames would land in the 0.2 s title-query window and beside send-once transport commands. `PlaybackClock.hpp` has no Arduino includes so it can be compiled and tested on a desktop
+- Disc queue (`DiscQueue.hpp`, RAM only, 20 discs): `loop()` passes the reported disc, track, and play state to `DiscQueue::update` after each `slink.process()`. Only a track start (`98 50`, track > 0) on a different disc that this device did not cause means the disc ended; the disc-only frames during a carousel turn are ignored, and the first queued disc is sent with `selectDisc`. Every `playDisc` (user or queue) must call `playDiscSent`, and `prev` calls `prevSent`, or the queue advances on the device's own disc change. Needs ALL DISCS mode; a front-panel disc change also advances it. Like `PlaybackClock.hpp` it has no Arduino includes
 - `setDiscTitle` (memo write, command 0x80) is deliberately synchronous — it runs in the HTTP handler before the queue is next serviced, so a queued follow-up `getDiscTitle` always executes after it
 
 ### Robustness (unattended operation)
@@ -100,6 +101,7 @@ Single-page application in `src/WebUI.hpp` with:
 - `src/WebUI.hpp`: Embedded web interface and JSON endpoint
 - `src/SLinkProtocol.cpp/.hpp`: S-Link protocol implementation
 - `src/PlaybackClock.hpp`: elapsed-time estimate from status frames
+- `src/DiscQueue.hpp`: discs to play after the current disc; advances when the player changes disc by itself
 - `src/WifiManager.cpp/.hpp`: Network management and mDNS
 - `src/DiscStorage.hpp`: EEPROM-based disc metadata storage
 - `src/HttpParser.cpp/.hpp`: HTTP request parsing
@@ -110,13 +112,14 @@ Single-page application in `src/WebUI.hpp` with:
 Uses `std::map<String, CommandHandler>` for routing web commands to S-Link operations:
 - Transport commands: `play`, `stop`, `pause`, `next`, `prev`, `powerOn`, `powerOff`
 - Disc operations: `playDisc` (optional `track=1..99`, default 1), `saveDiscTitle`, `discoverTitle`
+- Disc queue: `queueAdd` (`disc`), `queueRemove` (`index` from 0 and `disc`; removes only when they still match), `queueClear`, `queuePlay`. `/status` lists the queue as `queue`
 - `setDiscTitle` is an alias of `saveDiscTitle` (kept for older clients)
 
 Form parameters are extracted with `getFormParam()` in main.cpp, which anchors key matches at segment boundaries and URL-decodes values.
 
 ## Testing and Debugging
 
-There are no automated tests; behavioral verification requires the physical hardware. The serial monitor (115200 baud) is the primary debugging tool and logs:
+The only automated test is the desktop test of `DiscQueue` (`test/desktop/disc_queue_test.cpp`; the command is in its first lines). All other behavioral verification requires the physical hardware. The serial monitor (115200 baud) is the primary debugging tool and logs:
 - S-Link command queuing and raw responses
 - Parsed disc titles
 - Incoming HTTP commands

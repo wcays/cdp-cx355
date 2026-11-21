@@ -191,7 +191,7 @@ Paginated disc information.
 Last playback state reported by the player.
 
 ```json
-{"state":"playing","disc":6,"track":2,"len":"3:27","pos":65,"title":"Jurassic Park"}
+{"state":"playing","disc":6,"track":2,"len":"3:27","pos":65,"title":"Jurassic Park","queue":[12,40]}
 ```
 
 - `state`: `unknown` (nothing heard since boot), `off`, `stopped`, `paused`, `playing`
@@ -199,6 +199,7 @@ Last playback state reported by the player.
 - `len`: track length `m:ss` from the last track-start frame
 - `pos`: estimated elapsed seconds of the track, or `-1` if unknown (see Now Playing Banner)
 - `title`: the EEPROM memo for `disc`, or `""`
+- `queue`: the discs that play after the current disc, in order (see Disc Queue). Older software has no `queue` field
 
 ### `POST /`
 Command execution. Content-Type: `application/x-www-form-urlencoded`. Responds `204 No Content`; results arrive asynchronously over S-Link and are visible by re-fetching `/discs`.
@@ -212,10 +213,32 @@ Command execution. Content-Type: `application/x-www-form-urlencoded`. Responds `
 - `command=saveDiscTitle&disc=5&title=MyAlbum` — write the title to the CDP-CX355 and sync it back to EEPROM (`setDiscTitle` is accepted as an alias)
 - `command=discoverTitle&disc=8` — read a disc's title from the CDP-CX355 into EEPROM
 
+**Disc queue** (see Disc Queue):
+- `command=queueAdd&disc=12` — add a disc to the end of the queue (20 discs at most)
+- `command=queueRemove&index=0&disc=12` — remove the item at an index (from 0), only if that item is still that disc
+- `command=queueClear` — remove all discs from the queue
+- `command=queuePlay` — play the first queued disc now and remove it from the queue
+
 Example automation:
 ```bash
 curl -X POST http://sony-remote.local/ -d "command=playDisc&disc=5"
 curl "http://sony-remote.local/discs?page=1&limit=10"
+```
+
+## Disc Queue
+
+The player has no queue of its own. In ALL DISCS mode it plays the next full slot when a disc ends. The Arduino keeps a list of up to 20 discs in RAM. When a track starts on a different disc and the Arduino did not ask for that disc, the previous disc has ended: the Arduino removes the first queued disc from the list and sends `playDisc` for it. The next slot plays for a few seconds, then the player loads the queued disc. The logic is in `src/DiscQueue.hpp`.
+
+- A disc change that the Arduino caused (`playDisc`, a queued disc, or `prev` back to the previous disc) does not count as the end of a disc. A `next` on the last track does count, because it skips past the end of the disc.
+- A disc change from the front panel or the IR remote looks like the end of a disc, so it also starts the next queued disc.
+- In 1 DISC mode the player stops at the end of a disc. That looks the same as a stop from the front panel, so the queue does not start.
+- Shuffle across discs can start each track on a new disc, so the queue advances after each track. Do not use shuffle with the queue.
+- Slots 201 to 300: not checked. The status listener accepts frames from the device code of slots 1 to 200 only, so the queue may not see a disc end in slots 201 to 300.
+- The queue is lost when the Arduino restarts.
+- Tested on hardware on 2026-11-21: at the end of a disc, the player went to the next slot, and the Arduino started the queued disc. "Play next disc now", a front-panel disc change, and slots 201 to 300 are not tested. The desktop test is in `test/desktop/disc_queue_test.cpp`:
+
+```bash
+c++ -std=c++17 -Wall -Wextra -I src test/desktop/disc_queue_test.cpp -o /tmp/disc_queue_test && /tmp/disc_queue_test
 ```
 
 ## Backing Up and Restoring Titles

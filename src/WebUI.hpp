@@ -5,6 +5,7 @@
 #include "WiFiS3.h"
 #include "DiscStorage.hpp"
 #include "SLinkProtocol.hpp"
+#include "DiscQueue.hpp"
 
 // Web interface for the Sony CDP-CX355 remote: the single-page HTML/JS UI
 // and the paginated /discs JSON endpoint. Kept separate from main.cpp so
@@ -92,7 +93,9 @@ inline void sendDiscsJsonStream(WiFiClient &client, const String &url, DiscStora
 // page every few seconds to drive the now-playing banner. "title" is the
 // EEPROM memo for the current disc, or "" if none. "pos" is the estimated
 // elapsed time of the track in seconds, or -1 if unknown (PlaybackClock.hpp).
-inline void sendStatusJson(WiFiClient &client, const PlaybackStatus &status, int32_t elapsedSec, DiscStorage &storage)
+// "queue" lists the discs that play after the current disc, in order. An
+// app that sees no "queue" field talks to older software with no queue.
+inline void sendStatusJson(WiFiClient &client, const PlaybackStatus &status, int32_t elapsedSec, const DiscQueue &queue, DiscStorage &storage)
 {
   static const char *names[] = {"unknown", "off", "stopped", "paused", "playing"};
 
@@ -110,9 +113,15 @@ inline void sendStatusJson(WiFiClient &client, const PlaybackStatus &status, int
                  "Cache-Control: no-store\r\n"
                  "Connection: close\r\n"
                  "\r\n"));
-  char body[160];
-  int n = snprintf(body, sizeof(body), "{\"state\":\"%s\",\"disc\":%u,\"track\":%u,\"len\":\"%u:%02u\",\"pos\":%ld,\"title\":\"%s\"}",
+  // At most about 125 bytes of fields, a 32-byte title, and 4 bytes for each
+  // of the 20 queued discs: 240 bytes.
+  char body[288];
+  int n = snprintf(body, sizeof(body), "{\"state\":\"%s\",\"disc\":%u,\"track\":%u,\"len\":\"%u:%02u\",\"pos\":%ld,\"title\":\"%s\",\"queue\":[",
                    names[(int)status.state], status.disc, status.track, status.lengthMin, status.lengthSec, (long)elapsedSec, title);
+  for (uint8_t i = 0; i < queue.size() && n < (int)sizeof(body); i++)
+    n += snprintf(body + n, sizeof(body) - n, i == 0 ? "%u" : ",%u", queue.at(i));
+  if (n < (int)sizeof(body))
+    n += snprintf(body + n, sizeof(body) - n, "]}");
   if (n >= (int)sizeof(body)) // snprintf returns the untruncated length
     n = sizeof(body) - 1;
   client.write((const uint8_t *)body, n);

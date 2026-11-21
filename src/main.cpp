@@ -7,6 +7,7 @@
 #include "DiscStorage.hpp"
 #include <functional>
 #include "SLinkProtocol.hpp"
+#include "DiscQueue.hpp"
 #include "WebUI.hpp"
 #include <WDT.h>
 
@@ -31,6 +32,7 @@ LedMatrixController ledController(matrix);
 WiFiManager wifiManager(ssid, password);
 DiscStorage storage;
 SLinkProtocol slink(8); // Use Digital Pin 8 for S-Link
+DiscQueue discQueue;   // Discs to play after the current disc; see DiscQueue.hpp
 
 void onDiscTitleRetrieved(SLinkProtocol *protocol, void *userData)
 {
@@ -125,7 +127,48 @@ void handlePlayDiscCommand(const String &args)
     Serial.print(" track ");
     Serial.println(track);
     slink.selectDisc(discNum, track);
+    discQueue.playDiscSent(discNum, millis());
   }
+}
+
+// Plays a disc from track 1 and tells the queue that this device caused the
+// disc change.
+void playQueuedDisc(uint16_t discNum)
+{
+  Serial.print("Queue: playing disc #");
+  Serial.println(discNum);
+  slink.selectDisc(discNum, 1);
+  discQueue.playDiscSent(discNum, millis());
+}
+
+void handleQueueAddCommand(const String &args)
+{
+  int discNum = getFormParam(args, "disc").toInt();
+  if (discNum > 0 && discNum <= storage.getMaxDiscs())
+  {
+    bool added = discQueue.add(discNum);
+    Serial.print(added ? "Queue: added disc #" : "Queue: full, not added disc #");
+    Serial.println(discNum);
+  }
+}
+
+// Needs the disc as well as the index; see DiscQueue::removeAt.
+void handleQueueRemoveCommand(const String &args)
+{
+  String index = getFormParam(args, "index");
+  int discNum = getFormParam(args, "disc").toInt();
+  if (index.length() > 0 && discNum > 0)
+    discQueue.removeAt(index.toInt(), discNum);
+}
+
+void handleQueueClearCommand(const String &) { discQueue.clear(); }
+
+// Plays the first queued disc now, without waiting for the current disc to end.
+void handleQueuePlayCommand(const String &)
+{
+  uint16_t discNum = discQueue.popFront();
+  if (discNum > 0)
+    playQueuedDisc(discNum);
 }
 
 void handleSaveDiscTitleCommand(const String &args)
@@ -165,7 +208,11 @@ void handlePlayCommand(const String &) { slink.play(); }
 void handleStopCommand(const String &) { slink.stop(); }
 void handlePauseCommand(const String &) { slink.pause(); }
 void handleNextCommand(const String &) { slink.nextTrack(); }
-void handlePrevCommand(const String &) { slink.prevTrack(); }
+void handlePrevCommand(const String &)
+{
+  slink.prevTrack();
+  discQueue.prevSent(millis());
+}
 
 void setupCommandHandlers()
 {
@@ -180,6 +227,10 @@ void setupCommandHandlers()
   commandHandlers["saveDiscTitle"] = handleSaveDiscTitleCommand;
   commandHandlers["setDiscTitle"] = handleSaveDiscTitleCommand; // Alias kept for older clients
   commandHandlers["discoverTitle"] = handleDiscoverTitleCommand;
+  commandHandlers["queueAdd"] = handleQueueAddCommand;
+  commandHandlers["queueRemove"] = handleQueueRemoveCommand;
+  commandHandlers["queueClear"] = handleQueueClearCommand;
+  commandHandlers["queuePlay"] = handleQueuePlayCommand;
 }
 
 void setup()
@@ -224,6 +275,11 @@ void loop()
 
   WDT.refresh();
   slink.process();
+  // Only queues an S-Link command, so it adds no time to the budget above.
+  const PlaybackStatus &playback = slink.getPlaybackStatus();
+  uint16_t queued = discQueue.update(playback.disc, playback.track, playback.state == PlayState::Playing, millis());
+  if (queued > 0)
+    playQueuedDisc(queued);
   wifiManager.runMDNS();
 
   WiFiClient client = wifiManager.getServer().available();
@@ -260,7 +316,7 @@ void loop()
     }
     else if (isStatusPoll)
     {
-      sendStatusJson(client, slink.getPlaybackStatus(), slink.getElapsedSeconds(), storage);
+      sendStatusJson(client, slink.getPlaybackStatus(), slink.getElapsedSeconds(), discQueue, storage);
     }
     else
     {
