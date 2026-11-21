@@ -146,6 +146,8 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
       // controls stop iOS Safari zooming on focus. No images or web fonts.
       "<style>"
       "* { box-sizing: border-box; }"
+      // The hidden attribute loses to a class that sets display (.row).
+      "[hidden] { display: none !important; }"
       "body { font-family: -apple-system, Helvetica, Arial, sans-serif; background: #1c1e21; color: #d7d9dc; margin: 0; padding: 0 12px 76px; }"
       "header { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 2px 10px; border-bottom: 1px solid #3a3d42; }"
       ".brand { font-weight: 900; letter-spacing: .2em; font-size: 22px; color: #f2f2f2; }"
@@ -163,12 +165,17 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
       // Disc rows are one line each: number, title, Play. Tapping the row
       // opens the shared <dialog> editor, so the input and the Save/Discover
       // buttons exist once in the page instead of once per disc.
-      ".disc { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid #3a3d42; cursor: pointer; }"
+      ".disc { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid #3a3d42; cursor: pointer; }"
       ".disc:first-child { border-top: none; }"
       ".num { font: 600 12px ui-monospace, Menlo, monospace; letter-spacing: .06em; color: #9a9ea5; }"
       ".title { font: 16px ui-monospace, Menlo, monospace; color: #ffb000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"
       ".title.empty { color: #6b5a2a; }"
       ".disc button { min-height: 36px; padding: 0 14px; }"
+      // Queue rows: position, disc, title, remove. They open no editor.
+      ".qrow { display: grid; grid-template-columns: 2ch auto 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid #3a3d42; }"
+      ".qrow:first-child { border-top: none; }"
+      ".qrow button { min-height: 36px; padding: 0 14px; }"
+      ".hint { color: #9a9ea5; font-size: 14px; }"
       "dialog { background: #24272b; color: #d7d9dc; border: 1px solid #3a3d42; border-radius: 6px; padding: 12px; width: min(92vw, 420px); }"
       "dialog::backdrop { background: rgba(0, 0, 0, .6); }"
       "dialog input { width: 100%; }"
@@ -193,6 +200,16 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
       "<div class='row'>"
       "<button onclick='sendCommand(\"powerOn\")'>Power On</button>"
       "<button onclick='sendCommand(\"powerOff\")'>Power Off</button>"
+      "</div>"
+      "</section>"
+
+      // Discs the device plays after the current disc. Filled from /status.
+      "<section>"
+      "<h2>Queue</h2>"
+      "<div id='queueList'></div>"
+      "<div class='row' id='queueButtons' hidden>"
+      "<button onclick='sendCommand(\"queuePlay\")'>&#9654;&#9654; Play Next Now</button>"
+      "<button onclick='clearQueue()'>Clear</button>"
       "</div>"
       "</section>"
 
@@ -268,6 +285,48 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
 
       "function pad(n) { return String(n).padStart(3, '0'); }"
 
+      "function post(body, msg) {"
+      "  if (!lock(msg)) return;"
+      "  fetch('/', {"
+      "    method: 'POST',"
+      "    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },"
+      "    body: body"
+      "  }).then(() => setTimeout(unlock, 500))"
+      "  .catch(() => setTimeout(unlock, 500));"
+      "}"
+
+      // Disc queue. The list on the page changes at the next status poll.
+      "function queueDisc(num) { post('command=queueAdd&disc=' + num, 'Adding disc ' + num + '...'); }"
+      "function removeQueued(i, num) { post('command=queueRemove&index=' + i + '&disc=' + num, 'Removing disc ' + num + '...'); }"
+      "function clearQueue() { if (confirm('Remove all discs from the queue?')) sendCommand('queueClear'); }"
+
+      // Draws the queue only when it changes. setTitle clears queueKey, so a
+      // title that loads later also shows in the queue.
+      "let queueKey = null;"
+      "function showQueue(q) {"
+      "  q = q || [];"
+      "  const key = q.join(',');"
+      "  if (key === queueKey) return;"
+      "  queueKey = key;"
+      "  const list = document.getElementById('queueList');"
+      "  document.getElementById('queueButtons').hidden = !q.length;"
+      "  if (!q.length) {"
+      "    list.innerHTML = '<div class=\"hint\">Empty. Tap + on a disc to play it after the current disc.</div>';"
+      "    return;"
+      "  }"
+      "  list.innerHTML = '';"
+      "  q.forEach((d, i) => {"
+      "    const row = document.createElement('div');"
+      "    row.className = 'qrow';"
+      "    row.innerHTML = '<span class=\"num\">' + (i + 1) + '</span><span class=\"num\">DISC ' + pad(d) + '</span>'"
+      "      + '<span class=\"title\"></span><button type=\"button\" title=\"Remove from queue\">&#10005;</button>';"
+      "    const t = document.querySelector('.disc[data-disc=\"' + d + '\"] .title');"
+      "    row.querySelector('.title').textContent = t && !t.classList.contains('empty') ? t.textContent : '';"
+      "    row.querySelector('button').onclick = () => removeQueued(i, d);"
+      "    list.appendChild(row);"
+      "  });"
+      "}"
+
       // The editor dialog works on editDisc, the disc whose row was tapped
       "let editDisc = 0;"
       "function openDisc(num) {"
@@ -324,6 +383,7 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
       "  return '<div class=\"disc\" data-disc=\"' + item.d + '\" onclick=\"openDisc(' + item.d + ')\">'"
       "    + '<span class=\"num\" data-disc=\"' + item.d + '\">DISC ' + pad(item.d) + '</span>'"
       "    + '<span class=\"title\"></span>'"
+      "    + '<button type=\"button\" title=\"Add to queue\" onclick=\"event.stopPropagation(); queueDisc(' + item.d + ')\">+</button>'"
       "    + '<button type=\"button\" onclick=\"event.stopPropagation(); playDisc(' + item.d + ')\">&#9654;</button>'"
       "    + '</div>';"
       "}"
@@ -337,6 +397,7 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
       "    t.classList.toggle('empty', !item.m);"
       "  }"
       "  if (item.d === editDisc) document.getElementById('edTitle').value = item.m;"
+      "  queueKey = null;"
       "}"
 
       "function loadPage(page) {"
@@ -422,6 +483,7 @@ inline void sendIndexHtml(WiFiClient &client, int maxDiscs)
       "    last = s;"
       "    lastAt = Date.now();"
       "    showNow();"
+      "    showQueue(s.queue);"
       // Light up the disc label of the disc the player says is loaded
       "    const active = s.state === 'playing' || s.state === 'paused' ? s.disc : 0;"
       "    document.querySelectorAll('.num').forEach(n => n.classList.toggle('playing', +n.dataset.disc === active));"

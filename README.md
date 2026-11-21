@@ -145,15 +145,19 @@ The elapsed time is an estimate kept by the Arduino, not a value read from the p
 
 The banner is driven entirely by status frames the player broadcasts on the S-Link bus; the Arduino listens passively and the page polls `GET /status` every 2 seconds. Pressing buttons in the UI never updates it directly, so it stays correct when the player is operated from its front panel or remote. After the Arduino reboots the state is unknown until the player next reports something, which happens at the latest when the next track starts.
 
+### Queue
+Lists the discs that play after the current disc, in order, from the `queue` field of `GET /status`. Each row has a remove button. **Play Next Now** plays the first queued disc at once; **Clear** empties the queue after a confirmation. A change shows at the next status poll, within 2 seconds.
+
 ### Disc Collection
 The list loads 25 discs at a time as you scroll, so the Arduino never serves more than one page per request while the browser keeps every row it has loaded:
 
 - **Infinite Scroll**: The first 25 discs load when the page opens; the next 25 load as you near the bottom, through disc 300
 - **Jump to Range**: Pick a range (e.g., "Discs 101-125") from the dropdown to clear the list and restart scrolling from there
-- **Disc Rows**: one line per disc showing its number, title (a dash for an empty slot) and a Play button:
+- **Disc Rows**: one line per disc showing its number, title (a dash for an empty slot), an Add to Queue button and a Play button:
   ```
-  DISC 006  Jurassic Park                 [>]
+  DISC 006  Jurassic Park            [+] [>]
   ```
+  - **+**: Adds the disc to the end of the queue (see Disc Queue)
   - **Play**: Immediately selects and plays the disc
   - **Tap the row** to open the editor dialog for that disc, which holds the title field (13 character limit) and the Save and Discover buttons. There is one editor for the whole page rather than a set of controls under every row
   - **Save**: Writes the title to the CDP-CX355's memo memory via S-Link, then reads it back and stores it in EEPROM
