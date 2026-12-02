@@ -91,7 +91,6 @@ private:
     void sendCommand(const uint8_t* command, size_t length);
     String inputMonitorWithReturn(int type, boolean idle, unsigned long uSecTimeout);
     uint8_t toBCD(int val);
-    uint8_t encodeDiscByte(int disc);
     bool isBusIdle();
 
     void addCommand(SLinkCommandType command, int disc, int track, SLinkCallback callback, void* userData);
@@ -114,7 +113,6 @@ private:
     void drainBusCapture();
     void finishBusFrame();
     void handleBusFrame(const uint8_t* frame, int len);
-    static uint16_t decodeDiscByte(uint8_t b);
 
     volatile uint16_t _pulses[256];
     volatile uint8_t _pulseHead = 0;

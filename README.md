@@ -237,9 +237,9 @@ The player has no queue of its own. In ALL DISCS mode it plays the next full slo
 - A disc change from the front panel or the IR remote looks like the end of a disc, so it also starts the next queued disc.
 - In 1 DISC mode the player stops at the end of a disc. That looks the same as a stop from the front panel, so the queue does not start.
 - Shuffle across discs can start each track on a new disc, so the queue advances after each track. Do not use shuffle with the queue.
-- Slots 201 to 300: not checked. The status listener accepts frames from the device code of slots 1 to 200 only, so the queue may not see a disc end in slots 201 to 300.
+- Slots 201 to 300: the status listener accepts frames from 0x98 (slots 1 to 200) and 0x9B (slots 201 to 300). Playing slot 225, its status, and the queue in slots 201 to 300 were checked on hardware on 2026-12-02.
 - The queue is lost when the Arduino restarts.
-- Tested on hardware on 2026-11-21: at the end of a disc, the player went to the next slot, and the Arduino started the queued disc. "Play next disc now", a front-panel disc change, and slots 201 to 300 are not tested. The desktop test is in `test/desktop/disc_queue_test.cpp`:
+- Tested on hardware on 2026-11-21: at the end of a disc, the player went to the next slot, and the Arduino started the queued disc. "Play next disc now", and a front-panel disc change are not tested. The queue in slots 201 to 300 was checked on 2026-12-02. The desktop test is in `test/desktop/disc_queue_test.cpp`:
 
 ```bash
 c++ -std=c++17 -Wall -Wextra -I src test/desktop/disc_queue_test.cpp -o /tmp/disc_queue_test && /tmp/disc_queue_test
@@ -305,8 +305,13 @@ This project implements Sony's proprietary S-Link (Control-A1) protocol, based o
 ### Addressing and Encoding
 ```
 0x90 - CDP unit, discs 1-200
-0x93 - CDP unit, discs 201-300 (disc byte carries disc - 200; untested on hardware)
-Disc byte: 1-99 BCD; 100-200 = value + 54 (100 -> 0x9A, 115 -> 0xA9, 200 -> 0xFE).
+0x93 - CDP unit, discs 201-300
+Disc byte for 0x90: 1-99 BCD; 100-200 = value + 54 (100 -> 0x9A, 115 -> 0xA9, 200 -> 0xFE).
+Disc byte for 0x93: disc - 200 in binary, not BCD (225 -> 0x19, 300 -> 0x64).
+  BCD 0x25 for disc 225 played disc 237 (seen on hardware 2026-12-02).
+Replies: 0x98 for discs 1-200, 0x9B for discs 201-300 (status frames checked
+  on hardware 2026-12-02). A title query for disc 234 got "98 10" (no memo), so
+  a title reply above 200 may come from 0x98 or 0x9B. src/DiscByte.hpp has the code.
 ```
 
 ### Commands Used

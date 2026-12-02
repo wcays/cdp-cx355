@@ -1,4 +1,5 @@
 #include "SLinkProtocol.hpp"
+#include "DiscByte.hpp"
 
 // Timings from Sony_SLink.h
 #define SLINK_MARK_SYNC 2400
@@ -140,8 +141,8 @@ const char *SLinkProtocol::getTitle() const
 
 void SLinkProtocol::processGetDiscTitle()
 {
-    uint8_t device = (_currentCommand->disc > 200) ? 0x93 : 0x90;
-    uint8_t discByte = encodeDiscByte(_currentCommand->disc > 200 ? _currentCommand->disc - 200 : _currentCommand->disc);
+    uint8_t device = DiscByte::device(_currentCommand->disc);
+    uint8_t discByte = DiscByte::encode(_currentCommand->disc);
 
     // The reply we want is the frame "98 40 <disc> <13 title bytes>". The
     // capture window also picks up unsolicited status frames from the player
@@ -149,7 +150,13 @@ void SLinkProtocol::processGetDiscTitle()
     // that follow it, up to the end of that frame. inputMonitorWithReturn
     // renders each frame as "\nSTART,<hex>,<hex>,...\n" with unpadded
     // lowercase hex, so the header for disc 7 is "98,40,7,".
-    String frameHeader = String("98,40,") + String(discByte, HEX) + ",";
+    // For discs 201-300 the jukebox source expects "9B 40", but on hardware
+    // (2026-12-02) the player answered a 0x93 title query for disc 234 with
+    // "98 10". Which header a title reply has there is not yet seen, so both
+    // are accepted. The disc byte is the one we asked for either way.
+    const String byteHex = String(discByte, HEX);
+    String frameHeader = "98,40," + byteHex + ",";
+    const String altHeader = "9b,40," + byteHex + ",";
 
     // "98 10" is the player's explicit "no memo" answer. It is sent both for
     // an empty slot and for a loaded disc with neither memo nor CD TEXT (the
@@ -157,7 +164,6 @@ void SLinkProtocol::processGetDiscTitle()
     // so it means "this slot has no title" and the stored title is blanked.
     // Only a genuine lack of any reply yields the "Timeout" sentinel, which
     // leaves EEPROM untouched.
-    static const char *noMemoHeader = "98,10,";
 
     String response;
     int frameIdx = -1;
@@ -171,7 +177,12 @@ void SLinkProtocol::processGetDiscTitle()
         response = inputMonitorWithReturn(2, false, 200000UL); // 0.2 seconds
 
         frameIdx = response.indexOf(frameHeader);
-        noMemo = response.indexOf(noMemoHeader) >= 0;
+        if (frameIdx < 0 && _currentCommand->disc > 200)
+        {
+            frameIdx = response.indexOf(altHeader);
+        }
+        noMemo = response.indexOf("98,10,") >= 0 ||
+                 (_currentCommand->disc > 200 && response.indexOf("9b,10,") >= 0);
         if (frameIdx >= 0 || noMemo)
         {
             break;
@@ -256,8 +267,8 @@ void SLinkProtocol::processSimpleCommand()
 
 void SLinkProtocol::processSelectDisc()
 {
-    uint8_t device = (_currentCommand->disc > 200) ? 0x93 : 0x90;
-    uint8_t discByte = encodeDiscByte(_currentCommand->disc > 200 ? _currentCommand->disc - 200 : _currentCommand->disc);
+    uint8_t device = DiscByte::device(_currentCommand->disc);
+    uint8_t discByte = DiscByte::encode(_currentCommand->disc);
     uint8_t trackByte = toBCD(_currentCommand->track);
     uint8_t cmd[] = {device, (uint8_t)CMD_SELECT_DISC, discByte, trackByte};
 
@@ -370,7 +381,10 @@ void SLinkProtocol::sendCommand(const uint8_t *command, size_t length)
 //   98 2E / 2F                 power on / power off
 //   98 0E                      reply: command rejected ("power is off"); also
 //                              sent for a memo write to a CD TEXT disc
-// Disc byte: 1-99 BCD, 100-200 = value - 54 (0x9A..0xFE). Track and time BCD.
+// While the player is on disc 201-300 the same frames start with 0x9B, and
+// the disc byte is disc - 200 in binary (see DiscByte.hpp).
+// Disc byte for 0x98: 1-99 BCD, 100-200 = value - 54 (0x9A..0xFE).
+// Track and time BCD.
 // ---------------------------------------------------------------------------
 
 void SLinkProtocol::attachListener()
@@ -478,12 +492,6 @@ void SLinkProtocol::finishBusFrame()
     _rxByte = 0;
 }
 
-uint16_t SLinkProtocol::decodeDiscByte(uint8_t b)
-{
-    uint8_t hi = b >> 4, lo = b & 0x0F;
-    return hi > 9 ? (uint16_t)b - 54 : hi * 10 + lo;
-}
-
 static inline uint8_t fromBCD(uint8_t b)
 {
     return (b >> 4) * 10 + (b & 0x0F);
@@ -491,7 +499,8 @@ static inline uint8_t fromBCD(uint8_t b)
 
 void SLinkProtocol::handleBusFrame(const uint8_t *frame, int len)
 {
-    if (len < 2 || frame[0] != 0x98)
+    // 0x98 speaks about discs 1-200, 0x9B about discs 201-300.
+    if (len < 2 || (frame[0] != DiscByte::REPLY_LOW && frame[0] != DiscByte::REPLY_HIGH))
         return;
 
     PlaybackStatus before = _status;
@@ -517,7 +526,7 @@ void SLinkProtocol::handleBusFrame(const uint8_t *frame, int len)
     case 0x50:
         if (len < 4) return;
         _status.state = PlayState::Playing;
-        _status.disc = decodeDiscByte(frame[2]);
+        _status.disc = DiscByte::decode(frame[0], frame[2]);
         _status.track = fromBCD(frame[3]);
         if (len >= 6)
         {
@@ -535,7 +544,7 @@ void SLinkProtocol::handleBusFrame(const uint8_t *frame, int len)
         // the previous disc's track rather than show it against the new disc.
         int discIdx = frame[1] == 0x70 ? 4 : 2;
         if (len <= discIdx) return;
-        uint16_t disc = decodeDiscByte(frame[discIdx]);
+        uint16_t disc = DiscByte::decode(frame[0], frame[discIdx]);
         if (disc != _status.disc)
         {
             _status.track = 0;
@@ -637,16 +646,6 @@ uint8_t SLinkProtocol::toBCD(int val)
     return ((val / 10) << 4) | (val % 10);
 }
 
-// Encode a disc number within one address range (1-200 for 0x90, 1-100 for
-// 0x93) the way the player expects. Discs 1-99 are BCD, but 100-200 are the
-// byte value minus 54 (100 -> 0x9A, 115 -> 0xA9, 200 -> 0xFE), so plain BCD
-// would address the wrong slot: BCD 115 is 0xB5, which the player reads as
-// disc 127. Inverse of decodeDiscByte(). Verified on hardware with disc 115.
-uint8_t SLinkProtocol::encodeDiscByte(int disc)
-{
-    return disc >= 100 ? (uint8_t)(disc + 54) : toBCD(disc);
-}
-
 int32_t SLinkProtocol::getElapsedSeconds() const
 {
     return _clock.seconds(millis(), _status.lengthMin * 60UL + _status.lengthSec);
@@ -693,8 +692,8 @@ void SLinkProtocol::executeNextCommand()
 // it is guaranteed to execute once the title write has finished. Queueing
 // it would also require copying the title String into the command struct.
 void SLinkProtocol::setDiscTitle(int disc, const String& title) {
-    uint8_t device = (disc > 200) ? 0x93 : 0x90;
-    uint8_t discByte = encodeDiscByte(disc > 200 ? disc - 200 : disc);
+    uint8_t device = DiscByte::device(disc);
+    uint8_t discByte = DiscByte::encode(disc);
 
     uint8_t cmd[16];
     cmd[0] = device;
@@ -724,7 +723,7 @@ void SLinkProtocol::setDiscTitle(int disc, const String& title) {
     Serial.println(response);
 
     response.toUpperCase();
-    if (response.indexOf("98,E,") >= 0) {
+    if (response.indexOf("98,E,") >= 0 || response.indexOf("9B,E,") >= 0) {
         // Seen on hardware when the disc carries CD TEXT: the player keeps
         // the disc's own title and refuses the memo.
         Serial.println("ERROR: Player rejected the memo write (reply 0E). CD TEXT discs cannot be retitled.");
